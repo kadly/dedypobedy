@@ -33,7 +33,41 @@ export const onRouteUpdate = ({ location }) => {
   lastPath = path;
 
   // Блокировщики могут не дать загрузиться count.js — тогда просто пропускаем.
-  if (window.goatcounter && typeof window.goatcounter.count === "function") {
-    window.goatcounter.count({ path });
+  if (!window.goatcounter || typeof window.goatcounter.count !== "function") return;
+
+  // Helmet обновляет <title> уже после смены маршрута, поэтому ждём его:
+  // иначе в статистику попадёт заголовок предыдущей страницы.
+  const previousTitle = document.title;
+  const titleReady = () => !!document.title && document.title !== previousTitle;
+  const send = () => {
+    if (path !== lastPath) return;
+    if (window.goatcounter && typeof window.goatcounter.count === "function") {
+      window.goatcounter.count({ path, title: document.title });
+    }
+  };
+
+  if (titleReady()) {
+    send();
+    return;
   }
+
+  const observer = new MutationObserver(() => {
+    // Helmet сначала очищает <title>, поэтому ждём непустой новый заголовок.
+    if (titleReady()) {
+      observer.disconnect();
+      clearTimeout(timer);
+      send();
+    }
+  });
+  observer.observe(document.head, {
+    childList: true,
+    subtree: true,
+    characterData: true
+  });
+
+  // Страховка: если заголовок почему-то не изменился, считаем со старым.
+  const timer = setTimeout(() => {
+    observer.disconnect();
+    send();
+  }, 1500);
 };
